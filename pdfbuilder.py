@@ -53,11 +53,14 @@ class PageItem:
     kind: str  # 'pdf' | 'image'
     pdf_page_index: int = 0
     rotation: int = 0  # 0/90/180/270, applied on top of source
+    detected_dpi: Optional[float] = None  # set for images at add time
 
     def label(self) -> str:
         if self.kind == "pdf":
-            return f"{self.source_path.name}  ·  p.{self.pdf_page_index + 1}"
-        return self.source_path.name
+            return f"{self.source_path.name}  ·  p.{self.pdf_page_index + 1}  ·  vector"
+        if self.detected_dpi:
+            return f"{self.source_path.name}  ·  {int(round(self.detected_dpi))} dpi"
+        return f"{self.source_path.name}  ·  no DPI (fit)"
 
 
 # ---------- rendering ----------
@@ -147,7 +150,7 @@ def _place_image(out_page, item: PageItem, dpi_mode: str, fixed_dpi: int) -> Non
             w_pt, h_pt = float(im.width), float(im.height)
             scale = min(A4_W_PT / w_pt, A4_H_PT / h_pt)
         else:  # Auto
-            dpi = _detect_image_dpi(im)
+            dpi = item.detected_dpi or _detect_image_dpi(im)
             if dpi:
                 w_pt = im.width / dpi * 72.0
                 h_pt = im.height / dpi * 72.0
@@ -390,7 +393,14 @@ class MainWindow(QMainWindow):
                 else:
                     if progress.wasCanceled():
                         break
-                    self._add_item(PageItem(source_path=f, kind="image"))
+                    detected = None
+                    try:
+                        with Image.open(f) as im:
+                            detected = _detect_image_dpi(im)
+                    except Exception:
+                        pass
+                    self._add_item(PageItem(source_path=f, kind="image",
+                                            detected_dpi=detected))
                     seen += 1
                     progress.setValue(seen)
                     QApplication.processEvents()
