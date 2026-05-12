@@ -208,9 +208,14 @@ class PageList(QListWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
-        self.setViewMode(QListView.ViewMode.IconMode)
+        # ListMode + LeftToRight flow + wrapping = a wrapping grid where Qt
+        # draws a proper drop-indicator line between items (IconMode/Snap hides
+        # the indicator and shuffles items unpredictably).
+        self.setViewMode(QListView.ViewMode.ListMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(True)
         self.setResizeMode(QListView.ResizeMode.Adjust)
-        self.setMovement(QListView.Movement.Snap)
+        self.setMovement(QListView.Movement.Static)
         self.setSpacing(12)
         self.setUniformItemSizes(True)
         self.setWordWrap(True)
@@ -218,12 +223,13 @@ class PageList(QListWidget):
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDropIndicatorShown(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setStyleSheet(
             """
             QListWidget { background: #fafafa; border: 2px dashed #c0c0c0;
                           border-radius: 8px; padding: 8px; }
-            QListWidget::item { padding: 6px; color: #222; }
+            QListWidget::item { padding: 6px; color: #222; border: 1px solid transparent; }
             QListWidget::item:selected { background: #d5eaff; color: #000;
                                          border-radius: 4px; }
             """
@@ -275,6 +281,8 @@ class MainWindow(QMainWindow):
             return a
 
         add_action("Add files…", QKeySequence.StandardKey.Open, self.on_add_clicked)
+        add_action("Move ←", "Ctrl+Shift+Left", lambda: self.move_selected(-1))
+        add_action("Move →", "Ctrl+Shift+Right", lambda: self.move_selected(+1))
         add_action("Rotate ←", "Ctrl+L", lambda: self.rotate_selected(-90))
         add_action("Rotate →", "Ctrl+R", lambda: self.rotate_selected(90))
         add_action("Remove", QKeySequence.StandardKey.Delete, self.remove_selected)
@@ -305,6 +313,11 @@ class MainWindow(QMainWindow):
         self._sync_dpi_state()
         self._refresh_status()
         self.setAcceptDrops(True)
+
+        # Renumber after any reorder (drag-drop fires rowsMoved on the model).
+        self.list.model().rowsMoved.connect(lambda *_: self._renumber())
+        self.list.model().rowsInserted.connect(lambda *_: self._renumber())
+        self.list.model().rowsRemoved.connect(lambda *_: self._renumber())
 
     # --- accept drops on the window too, in case user drops outside the list ---
     def dragEnterEvent(self, e):
@@ -397,6 +410,14 @@ class MainWindow(QMainWindow):
         wi.setToolTip(str(item.source_path))
         self.list.addItem(wi)
 
+    def _renumber(self) -> None:
+        """Prefix every tile with its 1-based position so the order is visible."""
+        for i in range(self.list.count()):
+            wi = self.list.item(i)
+            it: PageItem = wi.data(Qt.ItemDataRole.UserRole)
+            wi.setText(f"{i + 1}.  {it.label()}")
+        self._refresh_status()
+
     # --- editing ---
     def rotate_selected(self, delta: int) -> None:
         for wi in self.list.selectedItems():
@@ -404,6 +425,31 @@ class MainWindow(QMainWindow):
             it.rotation = (it.rotation + delta) % 360
             wi.setIcon(QIcon(render_thumbnail(it)))
             wi.setData(Qt.ItemDataRole.UserRole, it)
+
+    def move_selected(self, direction: int) -> None:
+        """Move selected tiles left (-1) or right (+1) by one position."""
+        rows = sorted(self.list.row(wi) for wi in self.list.selectedItems())
+        if not rows:
+            return
+        n = self.list.count()
+        if direction < 0:
+            if rows[0] == 0:
+                return
+            order = rows  # move from front to back, so earlier first
+        else:
+            if rows[-1] == n - 1:
+                return
+            order = list(reversed(rows))  # move from back to front
+        new_rows = []
+        for r in order:
+            wi = self.list.takeItem(r)
+            new_r = r + direction
+            self.list.insertItem(new_r, wi)
+            new_rows.append(new_r)
+        self.list.clearSelection()
+        for r in new_rows:
+            self.list.item(r).setSelected(True)
+        self.list.scrollToItem(self.list.item(new_rows[0]))
 
     def remove_selected(self) -> None:
         for wi in self.list.selectedItems():
