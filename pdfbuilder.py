@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressDialog,
-    QSpinBox,
     QStatusBar,
     QToolBar,
     QWidget,
@@ -294,11 +293,10 @@ class MainWindow(QMainWindow):
         self.dpi_mode.addItems(["Auto", "Fit to page", "Fixed"])
         self.dpi_mode.currentTextChanged.connect(self._sync_dpi_state)
         tb.addWidget(self.dpi_mode)
-        self.dpi_spin = QSpinBox()
-        self.dpi_spin.setRange(30, 1200)
-        self.dpi_spin.setValue(150)
-        self.dpi_spin.setSuffix(" dpi")
-        tb.addWidget(self.dpi_spin)
+        self.dpi_value = QComboBox()
+        self.dpi_value.addItems(["150 dpi", "300 dpi", "600 dpi"])
+        self.dpi_value.setCurrentText("150 dpi")
+        tb.addWidget(self.dpi_value)
         tb.addSeparator()
 
         from PySide6.QtWidgets import QSizePolicy
@@ -333,7 +331,7 @@ class MainWindow(QMainWindow):
 
     # --- DPI state ---
     def _sync_dpi_state(self) -> None:
-        self.dpi_spin.setEnabled(self.dpi_mode.currentText() == "Fixed")
+        self.dpi_value.setEnabled(self.dpi_mode.currentText() == "Fixed")
 
     # --- adding ---
     def on_add_clicked(self) -> None:
@@ -492,7 +490,7 @@ class MainWindow(QMainWindow):
             out = out.with_suffix(".pdf")
 
         dpi_mode = self.dpi_mode.currentText()
-        fixed_dpi = self.dpi_spin.value()
+        fixed_dpi = int(self.dpi_value.currentText().split()[0])
 
         progress = QProgressDialog("Exporting…", "Cancel", 0, len(items), self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
